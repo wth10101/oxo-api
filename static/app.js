@@ -1,38 +1,65 @@
-// 1. Grab HTML elements
 const cells = document.querySelectorAll(".cell");
 const statusText = document.getElementById("status");
 const restartButton = document.getElementById("restart");
 
-// 2. Game state variables
-let board = Array(9).fill(null); // 9 empty spots
+let board = Array(9).fill(null);
 let currentPlayer = "X";
 let gameActive = true;
+let isWaitingForAI = false;
 
-// All 8 ways to get three in a row
 const WIN_LINES = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8], // Rows
-  [0, 3, 6], [1, 4, 7], [2, 5, 8], // Columns
-  [0, 4, 8], [2, 4, 6]             // Diagonals
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6]
 ];
 
-// 3. Listen for clicks on every cell
+// Human click handler
 cells.forEach((cell, index) => {
-  cell.addEventListener("click", () => {
+  cell.addEventListener("click", async () => {
     const isSpotEmpty = board[index] === null;
 
-    if (gameActive && isSpotEmpty) {
+    if (gameActive && isSpotEmpty && !isWaitingForAI) {
       makeMove(index, currentPlayer);
+
+      // If the game is still going and it's now O's turn, ask the Python API
+      if (gameActive && currentPlayer === "O") {
+        await triggerAIMove();
+      }
     }
   });
 });
 
-// 4. Handle placing a mark and checking the result
+async function triggerAIMove() {
+  isWaitingForAI = true;
+  statusText.textContent = "AI is thinking...";
+
+  try {
+    const response = await fetch("/api/move", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        board: board,
+        player: currentPlayer
+      })
+    });
+
+    const data = await response.json();
+
+    if (data.move !== null && gameActive) {
+      makeMove(data.move, currentPlayer);
+    }
+  } catch (error) {
+    statusText.textContent = "Error reaching AI server.";
+    console.error(error);
+  } finally {
+    isWaitingForAI = false;
+  }
+}
+
 function makeMove(index, player) {
-  // Update our JavaScript board and the screen
   board[index] = player;
   cells[index].textContent = player;
 
-  // Check if this move won the game
   const winningLine = getWinningLine(player);
 
   if (winningLine) {
@@ -42,32 +69,27 @@ function makeMove(index, player) {
     return;
   }
 
-  // Check if all spots are full (Draw)
-  const isBoardFull = !board.includes(null);
-
-  if (isBoardFull) {
+  if (!board.includes(null)) {
     statusText.textContent = "It's a Draw!";
     gameActive = false;
     return;
   }
 
-  // Otherwise, switch turns
   currentPlayer = currentPlayer === "X" ? "O" : "X";
   statusText.textContent = `Player ${currentPlayer}'s Turn`;
 }
 
-// 5. Helper function to find a winning three-in-a-row
 function getWinningLine(player) {
-  return WIN_LINES.find(line => {
-    return line.every(index => board[index] === player);
-  }) || null;
+  return WIN_LINES.find(line =>
+    line.every(index => board[index] === player)
+  ) || null;
 }
 
-// 6. Restart button logic
 restartButton.addEventListener("click", () => {
   board.fill(null);
   currentPlayer = "X";
   gameActive = true;
+  isWaitingForAI = false;
   statusText.textContent = "Player X's Turn";
 
   cells.forEach(cell => {
